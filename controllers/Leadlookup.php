@@ -152,6 +152,77 @@ class Leadlookup extends AdminController
                 unset($settings['leadlookup_channel_source_mapping']);
             }
 
+            // Process Inbox ID -> Brand mapping array into JSON
+            if (isset($settings['leadlookup_inbox_brand_mapping'])) {
+                $cleanInboxMap = [];
+                if (is_array($settings['leadlookup_inbox_brand_mapping'])) {
+                    $rawInboxMap = $settings['leadlookup_inbox_brand_mapping'];
+                    if (isset($rawInboxMap['inbox_id'], $rawInboxMap['brand']) && is_array($rawInboxMap['inbox_id'])) {
+                        foreach ($rawInboxMap['inbox_id'] as $idx => $inboxIdVal) {
+                            $inboxIdVal = trim((string) $inboxIdVal);
+                            $inboxNameVal = trim((string) ($rawInboxMap['inbox_name'][$idx] ?? ''));
+                            $channelVal = trim((string) ($rawInboxMap['channel'][$idx] ?? ''));
+                            $brandVal = trim((string) ($rawInboxMap['brand'][$idx] ?? ''));
+                            if ($inboxIdVal !== '') {
+                                $cleanInboxMap[$inboxIdVal] = [
+                                    'inbox_name' => $inboxNameVal,
+                                    'channel'    => $channelVal,
+                                    'brand'      => $brandVal,
+                                ];
+                            }
+                        }
+                    } else {
+                        foreach ($rawInboxMap as $k => $v) {
+                            $k = trim((string) $k);
+                            if ($k === '') {
+                                continue;
+                            }
+                            if (is_array($v)) {
+                                $cleanInboxMap[$k] = [
+                                    'inbox_name' => trim((string) ($v['inbox_name'] ?? '')),
+                                    'channel'    => trim((string) ($v['channel'] ?? '')),
+                                    'brand'      => trim((string) ($v['brand'] ?? '')),
+                                ];
+                            } else {
+                                $cleanInboxMap[$k] = [
+                                    'inbox_name' => '',
+                                    'channel'    => '',
+                                    'brand'      => trim((string) $v),
+                                ];
+                            }
+                        }
+                    }
+                }
+                update_option('leadlookup_inbox_brand_mapping', json_encode($cleanInboxMap, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+                unset($settings['leadlookup_inbox_brand_mapping']);
+            }
+
+            // Process Chatwoot Label -> Service mapping array into JSON
+            if (isset($settings['leadlookup_label_service_mapping'])) {
+                $cleanLabelMap = [];
+                if (is_array($settings['leadlookup_label_service_mapping'])) {
+                    $rawLabelMap = $settings['leadlookup_label_service_mapping'];
+                    if (isset($rawLabelMap['label'], $rawLabelMap['service']) && is_array($rawLabelMap['label'])) {
+                        foreach ($rawLabelMap['label'] as $idx => $labelKey) {
+                            $labelKey = strtolower(trim((string) $labelKey));
+                            $serviceVal = trim((string) ($rawLabelMap['service'][$idx] ?? ''));
+                            if ($labelKey !== '') {
+                                $cleanLabelMap[$labelKey] = $serviceVal;
+                            }
+                        }
+                    } else {
+                        foreach ($rawLabelMap as $k => $v) {
+                            $k = strtolower(trim((string) $k));
+                            if ($k !== '') {
+                                $cleanLabelMap[$k] = trim((string) $v);
+                            }
+                        }
+                    }
+                }
+                update_option('leadlookup_label_service_mapping', json_encode($cleanLabelMap, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+                unset($settings['leadlookup_label_service_mapping']);
+            }
+
             $allowed = [
                 'leadlookup_api_key',
                 'leadlookup_chatwoot_allowed_domains',
@@ -167,6 +238,9 @@ class Leadlookup extends AdminController
                 'leadlookup_chatwoot_account_id',
                 'leadlookup_chatwoot_private_note_enabled',
                 'leadlookup_chatwoot_api_token',
+                'leadlookup_brand_custom_field_id',
+                'leadlookup_service_custom_field_id',
+                'leadlookup_service_auto_match_enabled',
             ];
 
             foreach ($allowed as $option) {
@@ -184,6 +258,10 @@ class Leadlookup extends AdminController
             }
 
             set_alert('success', _l('settings_updated'));
+            $activeTab = trim((string) $this->input->post('active_tab'));
+            if ($activeTab !== '' && preg_match('/^#[a-zA-Z0-9_-]+$/', $activeTab)) {
+                redirect(admin_url('leadlookup/settings') . $activeTab);
+            }
             redirect(admin_url('leadlookup/settings'));
         }
 
@@ -206,7 +284,7 @@ class Leadlookup extends AdminController
         }
 
         $data['title'] = 'Lead Lookup Debug';
-        $data['module_version'] = '1.4.3';
+        $data['module_version'] = '1.4.4';
         $data['endpoint'] = site_url('leadlookup/create_from_chatwoot');
         $data['lookup_endpoint'] = site_url('leadlookup/by_phone');
         $data['allowed_raw'] = get_option('leadlookup_chatwoot_allowed_domains');
@@ -522,6 +600,7 @@ class Leadlookup extends AdminController
             ]);
 
             $assignedName = $this->leadlookup_model->get_staff_name($leadData['assigned'] ?? '');
+            $cfSummary = isset($mapped['custom_field_summary']) && is_array($mapped['custom_field_summary']) ? $mapped['custom_field_summary'] : [];
 
             $this->leadlookup_model->send_chatwoot_private_note($payload, 'success', [
                 'lead_id' => $leadId,
@@ -529,6 +608,8 @@ class Leadlookup extends AdminController
                 'phone' => isset($leadData['phonenumber']) ? $leadData['phonenumber'] : '',
                 'email' => isset($leadData['email']) ? $leadData['email'] : '',
                 'assigned_name' => $assignedName,
+                'brand' => isset($cfSummary['brand']) ? (string) $cfSummary['brand'] : '',
+                'services' => isset($cfSummary['services']) && is_array($cfSummary['services']) ? $cfSummary['services'] : [],
             ]);
 
             return [
@@ -544,6 +625,8 @@ class Leadlookup extends AdminController
                     'status_id' => isset($leadData['status']) ? $leadData['status'] : '',
                     'source_id' => isset($leadData['source']) ? $leadData['source'] : '',
                     'assigned_id' => isset($leadData['assigned']) ? $leadData['assigned'] : '',
+                    'brand' => isset($cfSummary['brand']) ? (string) $cfSummary['brand'] : '',
+                    'services' => isset($cfSummary['services']) && is_array($cfSummary['services']) ? $cfSummary['services'] : [],
                 ],
             ];
         } catch (Throwable $e) {
@@ -640,13 +723,18 @@ class Leadlookup extends AdminController
             'is_public' => 0,
         ];
 
+        $cfResolved = $this->leadlookup_model->resolve_chatwoot_custom_fields($payload);
+        if (!empty($cfResolved['custom_fields'])) {
+            $leadData['custom_fields'] = $cfResolved['custom_fields'];
+        }
+
         $mappingErrors = [];
 
         $messageContent = $this->clean_multiline($payload['messages'][0]['content'] ?? ($payload['content'] ?? ''));
         $referer = $this->extract_referer_from_payload($payload);
         $conversationId = (string) ($payload['id'] ?? ($payload['conversation']['id'] ?? ''));
         $contactId = (string) ($sender['id'] ?? ($payload['contact_id'] ?? ''));
-        $inboxId = (string) ($payload['inbox_id'] ?? ($payload['contact_inbox']['inbox_id'] ?? ''));
+        $inboxId = $cfResolved['inbox_id'] !== '' ? $cfResolved['inbox_id'] : (string) ($payload['inbox_id'] ?? ($payload['contact_inbox']['inbox_id'] ?? ''));
         $accountId = (string) ($payload['account']['id'] ?? $this->get_string_setting('leadlookup_chatwoot_account_id', $this->get_config_string('chatwoot_account_id', '')));
         $event = (string) ($payload['event'] ?? '');
         $conversationUrl = $this->build_chatwoot_conversation_url($payload);
@@ -664,6 +752,15 @@ class Leadlookup extends AdminController
         $noteLines[] = 'Contact ID: ' . ($contactId !== '' ? $contactId : 'N/A');
         $noteLines[] = 'Conversation ID: ' . ($conversationId !== '' ? $conversationId : 'N/A');
         $noteLines[] = 'Inbox ID: ' . ($inboxId !== '' ? $inboxId : 'N/A');
+        if ($cfResolved['brand'] !== '') {
+            $noteLines[] = 'Mapped Brand: ' . $cfResolved['brand'];
+        }
+        if (!empty($cfResolved['labels'])) {
+            $noteLines[] = 'Chatwoot Labels: ' . implode(', ', $cfResolved['labels']);
+        }
+        if (!empty($cfResolved['services'])) {
+            $noteLines[] = 'Mapped Services: ' . implode(', ', $cfResolved['services']);
+        }
         if ($conversationUrl !== '') {
             $noteLines[] = 'Conversation URL: ' . $conversationUrl;
         }
@@ -681,6 +778,12 @@ class Leadlookup extends AdminController
             'lead_data' => hooks()->apply_filters('leadlookup_chatwoot_lead_data', $leadData, $payload),
             'core' => ['name' => $name, 'email' => $email, 'phonenumber' => $phone],
             'chatwoot' => ['contact_id' => $contactId, 'conversation_id' => $conversationId, 'inbox_id' => $inboxId, 'account_id' => $accountId],
+            'custom_field_summary' => [
+                'brand'    => $cfResolved['brand'],
+                'services' => $cfResolved['services'],
+                'inbox_id' => $inboxId,
+                'labels'   => $cfResolved['labels'],
+            ],
             'chatwoot_note' => implode("\n", $noteLines),
             'mapping_errors' => $mappingErrors,
         ];

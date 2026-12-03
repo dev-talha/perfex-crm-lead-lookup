@@ -1,8 +1,8 @@
 # Lead Creator & Lookup Module
 
-Version 1.4.3
+Version 1.4.4
 
-An internal Perfex CRM module providing a webhook endpoint for **UniChat** lead creation and an API endpoint for **Phone Lookup**, featuring domain/IP security validation, configurable duplicate rules, assignee staff mapping, chat source/channel mapping, private note callbacks, and role-based activity reports.
+An internal Perfex CRM module providing a webhook endpoint for **UniChat** lead creation and an API endpoint for **Phone Lookup**, featuring domain/IP security validation, configurable duplicate rules, assignee staff mapping, chat source/channel mapping, Inbox-to-Brand mapping, Label-to-Service mapping, private note callbacks, and role-based activity reports.
 
 ---
 
@@ -49,11 +49,15 @@ URL: `/admin/leadlookup/settings` (Setup -> Lead Creator & Lookup)
    - Map UniChat Agent / Assignee IDs to Perfex CRM Staff Members.
 5. **Chat Source / Channel Mapping:**
    - Map UniChat Channel types (`Channel::WebWidget`, `Channel::FacebookPage`, `Channel::Whatsapp`, `Channel::Email`, `Channel::Telegram`, `Channel::Instagram`, etc.) to Perfex CRM Lead Sources.
-6. **UniChat Private Note Callback:**
+6. **Inbox ➔ Brand Mapping:**
+   - Map one or more UniChat/Chatwoot `inbox_id` values to Perfex CRM's `Brand` custom field (`leads_brand` auto-detected or selectable). Pre-seeded with 40 inbox entries.
+7. **Label ➔ Service Mapping:**
+   - Map single or multiple UniChat/Chatwoot conversation `labels` (e.g. `vps`, `dedicated-server`, `website-design-&-development`, `payment-gateway`, `go-card`) to Perfex CRM's `Services` (`multiselect`) custom field, with optional normalized auto-matching. Applied only on new lead creation (duplicates are never modified).
+8. **UniChat Private Note Callback:**
    - Enable/disable private note callback upon lead creation, skip, or failure.
    - UniChat Profile API Access Token field.
    - **Requirement Note:** If using a non-admin agent's API Token, that agent must be assigned to all target inboxes in UniChat where lead creation is required.
-7. **Phone Lookup API Configuration:**
+9. **Phone Lookup API Configuration:**
    - Configurable API Key management for `/leadlookup/by_phone`.
 
 ---
@@ -90,15 +94,21 @@ Administrator-only diagnostic tool for inspecting server environment variables (
 
 ## Upgrade Instructions
 
-When upgrading from an older version (e.g. v1.3.9 to v1.4.0):
+When upgrading from an older version (e.g. v1.4.3 to v1.4.4):
 
-1. **Replace Files:** Overwrite all files inside your CRM's `modules/leadlookup/` directory.
-2. **Re-activate Module:** Go to **Setup -> Modules**, click **Deactivate**, then click **Activate** on **Lead Creator & Lookup**.
-3. **Verify Settings:** Navigate to **Setup -> Lead Creator & Lookup** to confirm settings and check the new `Log Retention Period` setting.
+1. **Upload ZIP or Replace Files:** Upload `leadlookup_v1.4.4.zip` via **Setup -> Modules -> Upload Module** (or overwrite `modules/leadlookup/`).
+2. **Upgrade Database:** If **Upgrade Database** appears under **Lead Creator & Lookup** in **Setup -> Modules**, click it once (runs `migrations/144_version_144.php` to seed default Inbox/Label mappings if not already present and update `installed_version` to `1.4.4` without modifying existing data).
+3. **Verify Settings:** Navigate to **Setup -> Lead Creator & Lookup** to review **Inbox ➔ Brand Mapping** and **Label ➔ Service Mapping**.
 
 ---
 
 ## Version Changelog
+
+### v1.4.4
+- **Inbox ID ➔ Brand Mapping:** Added `#tab_creator_inbox_brand` in Settings and automatic webhook mapping from Chatwoot `inbox_id` / `inbox.id` / `conversation.inbox_id` / `contact_inbox.inbox_id` to Perfex Lead `Brand` custom field (multiple inboxes can map to one brand; pre-seeded with 40 inbox definitions).
+- **Chatwoot Labels ➔ Services Mapping (Single & Multiple):** Added `#tab_creator_label_service` in Settings and webhook extraction for `labels` / `conversation.labels` supporting both single and multiple services saved into Perfex `Services` (`multiselect`) custom field with whitespace/slug normalization (handles options such as `Payment  Gateway` and `Go Card`).
+- **Duplicate Lead Safety:** Confirmed duplicate/existing leads remain strictly skipped with zero modifications to Brand or Services.
+- **UI & Migration Polish:** Filtered non-option field types (`date_picker` etc.) from Target Brand/Services dropdowns, added `data-container="body"` on table selectpickers to prevent clipping/overlap, preserved active tab on Settings save, and added `migrations/144_version_144.php` for seamless Perfex **Upgrade Database** flow.
 
 ### v1.4.3
 - **Perfex Native Searchable Dropdowns:** Integrated Perfex CRM's default Bootstrap Select (`selectpicker` with `data-live-search="true"`) for all dropdowns in **Chat Source Mapping** and **Assignee Staff Mapping** tables. Allows searching channels, lead sources, and staff members dynamically with live search.

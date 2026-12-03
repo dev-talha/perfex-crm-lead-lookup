@@ -195,6 +195,7 @@ class Leadlookup_api extends App_Controller
             ]);
 
             $assignedName = $this->leadlookup_model->get_staff_name($leadData['assigned'] ?? '');
+            $cfSummary = isset($mapped['custom_field_summary']) && is_array($mapped['custom_field_summary']) ? $mapped['custom_field_summary'] : [];
 
             $this->leadlookup_model->send_chatwoot_private_note($payload, 'success', [
                 'lead_id' => $leadId,
@@ -202,6 +203,8 @@ class Leadlookup_api extends App_Controller
                 'phone' => isset($leadData['phonenumber']) ? $leadData['phonenumber'] : '',
                 'email' => isset($leadData['email']) ? $leadData['email'] : '',
                 'assigned_name' => $assignedName,
+                'brand' => isset($cfSummary['brand']) ? (string) $cfSummary['brand'] : '',
+                'services' => isset($cfSummary['services']) && is_array($cfSummary['services']) ? $cfSummary['services'] : [],
             ]);
 
             return [
@@ -217,6 +220,8 @@ class Leadlookup_api extends App_Controller
                     'status_id' => isset($leadData['status']) ? $leadData['status'] : '',
                     'source_id' => isset($leadData['source']) ? $leadData['source'] : '',
                     'assigned_id' => isset($leadData['assigned']) ? $leadData['assigned'] : '',
+                    'brand' => isset($cfSummary['brand']) ? (string) $cfSummary['brand'] : '',
+                    'services' => isset($cfSummary['services']) && is_array($cfSummary['services']) ? $cfSummary['services'] : [],
                 ],
             ];
         } catch (Throwable $e) {
@@ -313,13 +318,18 @@ class Leadlookup_api extends App_Controller
             'is_public' => 0,
         ];
 
+        $cfResolved = $this->leadlookup_model->resolve_chatwoot_custom_fields($payload);
+        if (!empty($cfResolved['custom_fields'])) {
+            $leadData['custom_fields'] = $cfResolved['custom_fields'];
+        }
+
         $mappingErrors = [];
 
         $messageContent = $this->clean_multiline($payload['messages'][0]['content'] ?? ($payload['content'] ?? ''));
         $referer = $this->extract_referer_from_payload($payload);
         $conversationId = (string) ($payload['conversation_id'] ?? ($payload['id'] ?? ($payload['conversation']['id'] ?? '')));
         $contactId = (string) ($sender['id'] ?? ($payload['contact_id'] ?? ''));
-        $inboxId = (string) ($payload['inbox_id'] ?? ($payload['contact_inbox']['inbox_id'] ?? ''));
+        $inboxId = $cfResolved['inbox_id'] !== '' ? $cfResolved['inbox_id'] : (string) ($payload['inbox_id'] ?? ($payload['contact_inbox']['inbox_id'] ?? ''));
         $accountId = (string) ($payload['account']['id'] ?? ($payload['account_id'] ?? $this->get_string_setting('leadlookup_chatwoot_account_id', $this->get_config_string('chatwoot_account_id', ''))));
         $event = (string) ($payload['event'] ?? '');
         $conversationUrl = $this->build_chatwoot_conversation_url($payload);
@@ -337,6 +347,15 @@ class Leadlookup_api extends App_Controller
         $noteLines[] = 'Contact ID: ' . ($contactId !== '' ? $contactId : 'N/A');
         $noteLines[] = 'Conversation ID: ' . ($conversationId !== '' ? $conversationId : 'N/A');
         $noteLines[] = 'Inbox ID: ' . ($inboxId !== '' ? $inboxId : 'N/A');
+        if ($cfResolved['brand'] !== '') {
+            $noteLines[] = 'Mapped Brand: ' . $cfResolved['brand'];
+        }
+        if (!empty($cfResolved['labels'])) {
+            $noteLines[] = 'Chatwoot Labels: ' . implode(', ', $cfResolved['labels']);
+        }
+        if (!empty($cfResolved['services'])) {
+            $noteLines[] = 'Mapped Services: ' . implode(', ', $cfResolved['services']);
+        }
         if ($conversationUrl !== '') {
             $noteLines[] = 'Conversation URL: ' . $conversationUrl;
         }
@@ -354,6 +373,12 @@ class Leadlookup_api extends App_Controller
             'lead_data' => hooks()->apply_filters('leadlookup_chatwoot_lead_data', $leadData, $payload),
             'core' => ['name' => $name, 'email' => $email, 'phonenumber' => $phone],
             'chatwoot' => ['contact_id' => $contactId, 'conversation_id' => $conversationId, 'inbox_id' => $inboxId, 'account_id' => $accountId],
+            'custom_field_summary' => [
+                'brand'    => $cfResolved['brand'],
+                'services' => $cfResolved['services'],
+                'inbox_id' => $inboxId,
+                'labels'   => $cfResolved['labels'],
+            ],
             'chatwoot_note' => implode("\n", $noteLines),
             'mapping_errors' => $mappingErrors,
         ];

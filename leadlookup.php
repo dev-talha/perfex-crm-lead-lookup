@@ -3,12 +3,121 @@ defined('BASEPATH') or exit('No direct script access allowed');
 
 /*
 Module Name: Lead Creator & Lookup
-Description: Internal API to lookup leads by phone and create leads from UniChat webhooks with domain/IP validation, Chat Source Mapping, and role-based reports under Utilities.
-Version: 1.4.3
+Description: Internal API to lookup leads by phone and create leads from UniChat webhooks with domain/IP validation, Chat Source, Inbox-to-Brand, Label-to-Service mapping, and role-based reports under Utilities.
+Version: 1.4.4
 Author: Internal
 */
 
 define('LEADLOOKUP_MODULE_NAME', 'leadlookup');
+
+function leadlookup_default_inbox_brand_seed()
+{
+    return [
+        '1'   => ['inbox_name' => 'Go Digital (Wh)', 'channel' => 'Channel::Whatsapp', 'brand' => 'godigital.com.bd'],
+        '2'   => ['inbox_name' => 'Alpha Net - Online Shop (FB)', 'channel' => 'Channel::FacebookPage', 'brand' => 'alpha.net.bd'],
+        '7'   => ['inbox_name' => 'Alpha PBX (Wh)', 'channel' => 'Channel::Whatsapp', 'brand' => 'pbx.com.bd'],
+        '8'   => ['inbox_name' => 'Go Digital (FB)', 'channel' => 'Channel::FacebookPage', 'brand' => 'godigital.com.bd'],
+        '9'   => ['inbox_name' => 'Nova IT Institute (FB)', 'channel' => 'Channel::FacebookPage', 'brand' => ''],
+        '10'  => ['inbox_name' => 'Nova Foundation (FB)', 'channel' => 'Channel::FacebookPage', 'brand' => ''],
+        '11'  => ['inbox_name' => 'Alpha SMS (FB)', 'channel' => 'Channel::FacebookPage', 'brand' => 'sms.net.bd'],
+        '13'  => ['inbox_name' => 'Alpha Net (FB)', 'channel' => 'Channel::FacebookPage', 'brand' => 'alpha.net.bd'],
+        '14'  => ['inbox_name' => 'eCard (FB)', 'channel' => 'Channel::FacebookPage', 'brand' => 'gocards.com.bd'],
+        '15'  => ['inbox_name' => 'Alpha PBX (FB)', 'channel' => 'Channel::FacebookPage', 'brand' => 'pbx.com.bd'],
+        '17'  => ['inbox_name' => 'Alpha Net (Wh)', 'channel' => 'Channel::Whatsapp', 'brand' => 'alpha.net.bd'],
+        '20'  => ['inbox_name' => 'eCard (Live Chat)', 'channel' => 'Channel::WebWidget', 'brand' => 'gocards.com.bd'],
+        '21'  => ['inbox_name' => 'Go Digital (Live Chat)', 'channel' => 'Channel::WebWidget', 'brand' => 'godigital.com.bd'],
+        '22'  => ['inbox_name' => 'Alpha SMS (Live Chat)', 'channel' => 'Channel::WebWidget', 'brand' => 'sms.net.bd'],
+        '23'  => ['inbox_name' => 'Alpha PBX (Live Chat)', 'channel' => 'Channel::WebWidget', 'brand' => 'pbx.com.bd'],
+        '24'  => ['inbox_name' => 'VPS.BD (Live Chat)', 'channel' => 'Channel::WebWidget', 'brand' => 'vps.com.bd'],
+        '25'  => ['inbox_name' => 'Nova Foundation (Live Chat)', 'channel' => 'Channel::WebWidget', 'brand' => ''],
+        '26'  => ['inbox_name' => 'Residential VPS (Live Chat)', 'channel' => 'Channel::WebWidget', 'brand' => 'vps.com.bd'],
+        '27'  => ['inbox_name' => 'Nova IT Institute (Live Chat)', 'channel' => 'Channel::WebWidget', 'brand' => ''],
+        '32'  => ['inbox_name' => 'Alpha Net (Live Chat)', 'channel' => 'Channel::WebWidget', 'brand' => 'alpha.net.bd'],
+        '38'  => ['inbox_name' => 'Alpha Net Ghana (Live Chat)', 'channel' => 'Channel::WebWidget', 'brand' => 'alpha.net.bd'],
+        '41'  => ['inbox_name' => 'HOST.BD (Live Chat)', 'channel' => 'Channel::WebWidget', 'brand' => 'host.net.bd'],
+        '42'  => ['inbox_name' => 'VPS.BD (FB)', 'channel' => 'Channel::FacebookPage', 'brand' => 'vps.com.bd'],
+        '44'  => ['inbox_name' => 'Alpha SMS (Wh)', 'channel' => 'Channel::Whatsapp', 'brand' => 'sms.net.bd'],
+        '55'  => ['inbox_name' => 'CMS.BD (Live Chat)', 'channel' => 'Channel::WebWidget', 'brand' => 'cms.com.bd'],
+        '72'  => ['inbox_name' => 'Go Cards (Live Chat)', 'channel' => 'Channel::WebWidget', 'brand' => 'gocards.com.bd'],
+        '77'  => ['inbox_name' => 'Unified Chat (Live Chat)', 'channel' => 'Channel::WebWidget', 'brand' => 'unichat.com.bd'],
+        '78'  => ['inbox_name' => 'CRM.BD (Live Chat)', 'channel' => 'Channel::WebWidget', 'brand' => 'crm.com.bd'],
+        '85'  => ['inbox_name' => 'Unified Chat (FB)', 'channel' => 'Channel::FacebookPage', 'brand' => 'unichat.com.bd'],
+        '86'  => ['inbox_name' => 'Go Cards (FB)', 'channel' => 'Channel::FacebookPage', 'brand' => 'gocards.com.bd'],
+        '87'  => ['inbox_name' => 'W3SSL (FB)', 'channel' => 'Channel::FacebookPage', 'brand' => 'w3ssl.com'],
+        '88'  => ['inbox_name' => 'CMS.BD (FB)', 'channel' => 'Channel::FacebookPage', 'brand' => 'cms.com.bd'],
+        '89'  => ['inbox_name' => 'HOST.BD (FB)', 'channel' => 'Channel::FacebookPage', 'brand' => 'host.net.bd'],
+        '90'  => ['inbox_name' => 'Hosting Summit Bangladesh (FB)', 'channel' => 'Channel::FacebookPage', 'brand' => ''],
+        '93'  => ['inbox_name' => 'First Line Agents, LLC', 'channel' => 'Channel::WebWidget', 'brand' => 'firstlineagents.com'],
+        '105' => ['inbox_name' => 'W3SSL (Live Chat)', 'channel' => 'Channel::WebWidget', 'brand' => 'w3ssl.com'],
+        '123' => ['inbox_name' => 'Sonakania Madarasha(FB)', 'channel' => 'Channel::FacebookPage', 'brand' => ''],
+        '137' => ['inbox_name' => 'Nova IT Institute (Page Comments)', 'channel' => 'Channel::Api', 'brand' => ''],
+        '146' => ['inbox_name' => 'Mohseen (Live Chat)', 'channel' => 'Channel::WebWidget', 'brand' => ''],
+        '161' => ['inbox_name' => 'Go Digital (WA-741)', 'channel' => 'Channel::Api', 'brand' => 'godigital.com.bd'],
+    ];
+}
+
+function leadlookup_default_label_service_seed()
+{
+    return [
+        'dedicated-server'             => 'Dedicated Server',
+        'vps'                          => 'VPS',
+        'email-service'                => 'Email Service',
+        'shared-hosting'               => 'Shared Hosting',
+        'pbx'                          => 'PBX',
+        'ip-number'                    => '',
+        'sms'                          => 'SMS',
+        'website-design-&-development' => 'Website Design & Development',
+        'domain'                       => 'Domain',
+        'ssl'                          => 'SSL',
+        'zoom'                         => 'Zoom',
+        'cloud-storage'                => 'Cloud Storage',
+        'go-digital'                   => 'Go Digital',
+        'unified-chat'                 => 'Unified Chat',
+        'rdp'                          => 'RDP',
+        'co-location'                  => 'Co-Location',
+        'photoshop-editing'            => 'Photoshop Editing',
+        'product-&-merchandise'        => 'Product & Merchandise',
+        'logo-design'                  => 'Logo Design',
+        'print-design'                 => 'Print Design',
+        'invitation-design'            => 'Invitation Design',
+        'outdoor-&-signage'            => 'Outdoor & Signage',
+        'video-&-animation'            => 'Video & Animation',
+        'digital-marketing'            => 'Digital Marketing',
+        'license'                      => 'License',
+        'software'                     => 'Software',
+        'mohseen'                      => '',
+        'first-line-agents'            => 'First Line Agents',
+        'payment-gateway'              => 'Payment Gateway',
+        'go-card'                      => 'Go Card',
+    ];
+}
+
+function leadlookup_ensure_v144_defaults()
+{
+    if (!function_exists('add_option') || !function_exists('get_option') || !function_exists('update_option')) {
+        return;
+    }
+
+    add_option('leadlookup_brand_custom_field_id', '');
+    add_option('leadlookup_service_custom_field_id', '');
+    add_option('leadlookup_service_auto_match_enabled', '1');
+    add_option('leadlookup_inbox_brand_mapping', json_encode(leadlookup_default_inbox_brand_seed(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    add_option('leadlookup_label_service_mapping', json_encode(leadlookup_default_label_service_seed(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    if (get_option('leadlookup_v144_mappings_seeded') !== '1') {
+        $curInbox = json_decode((string) get_option('leadlookup_inbox_brand_mapping'), true);
+        if (!is_array($curInbox) || empty($curInbox)) {
+            update_option('leadlookup_inbox_brand_mapping', json_encode(leadlookup_default_inbox_brand_seed(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        }
+
+        $curLabel = json_decode((string) get_option('leadlookup_label_service_mapping'), true);
+        if (!is_array($curLabel) || empty($curLabel)) {
+            update_option('leadlookup_label_service_mapping', json_encode(leadlookup_default_label_service_seed(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        }
+
+        update_option('leadlookup_v144_mappings_seeded', '1');
+    }
+}
 
 register_activation_hook(LEADLOOKUP_MODULE_NAME, 'leadlookup_activation_hook');
 function leadlookup_activation_hook()
@@ -57,6 +166,7 @@ function leadlookup_activation_hook()
         update_option('leadlookup_v130_empty_defaults_migrated', '1');
     }
 
+    leadlookup_ensure_v144_defaults();
     leadlookup_create_sync_logs_table();
 }
 
@@ -131,6 +241,7 @@ function leadlookup_admin_init()
     $CI = &get_instance();
     $CI->config->load(LEADLOOKUP_MODULE_NAME . '/leadlookup');
 
+    leadlookup_ensure_v144_defaults();
     leadlookup_create_sync_logs_table();
 
     if (function_exists('register_staff_capabilities')) {

@@ -462,7 +462,7 @@ class Leadlookup_model extends App_Model
         return [
             'contact_id' => (string) ($sender['id'] ?? ($payload['contact_id'] ?? '')),
             'conversation_id' => (string) ($payload['conversation_id'] ?? ($payload['id'] ?? ($payload['conversation']['id'] ?? ''))),
-            'inbox_id' => (string) ($payload['inbox_id'] ?? ($payload['contact_inbox']['inbox_id'] ?? '')),
+            'inbox_id' => $this->extract_inbox_id_from_payload($payload),
             'account_id' => (string) ($payload['account']['id'] ?? ($payload['account_id'] ?? '')),
             'name' => (string) ($sender['name'] ?? ''),
             'email' => (string) ($sender['email'] ?? ''),
@@ -620,6 +620,297 @@ class Leadlookup_model extends App_Model
         return true;
     }
 
+    public function get_lead_custom_fields($onlySelectable = false)
+    {
+        if (!$this->db->table_exists(db_prefix() . 'customfields')) {
+            return [];
+        }
+
+        $this->db->select('id, name, slug, type, options, active, field_order');
+        $this->db->from(db_prefix() . 'customfields');
+        $this->db->where('fieldto', 'leads');
+        $this->db->where('active', 1);
+        $this->db->order_by('field_order', 'ASC');
+        $this->db->order_by('id', 'ASC');
+        $rows = $this->db->get()->result_array();
+
+        $allowedTypes = ['multiselect', 'select', 'checkbox', 'input', 'textarea'];
+        $out = [];
+        foreach ($rows as $row) {
+            if ($onlySelectable && !in_array((string) ($row['type'] ?? ''), $allowedTypes, true)) {
+                continue;
+            }
+            $opts = [];
+            if (!empty($row['options'])) {
+                foreach (explode(',', (string) $row['options']) as $opt) {
+                    $trimmed = trim($opt);
+                    if ($trimmed !== '') {
+                        $opts[] = $trimmed;
+                    }
+                }
+            }
+            $row['id'] = (int) $row['id'];
+            $row['options_list'] = $opts;
+            $out[] = $row;
+        }
+        return $out;
+    }
+
+    public function resolve_target_custom_field($optionKey, array $preferredSlugs = [], array $preferredNames = [])
+    {
+        $fields = $this->get_lead_custom_fields(true);
+        if (empty($fields)) {
+            return null;
+        }
+
+        $configuredId = function_exists('get_option') ? trim((string) get_option($optionKey)) : '';
+        if ($configuredId !== '' && ctype_digit($configuredId)) {
+            $targetId = (int) $configuredId;
+            foreach ($fields as $f) {
+                if ((int) $f['id'] === $targetId) {
+                    return $f;
+                }
+            }
+        }
+
+        foreach ($preferredSlugs as $slug) {
+            foreach ($fields as $f) {
+                if (strcasecmp((string) $f['slug'], (string) $slug) === 0) {
+                    return $f;
+                }
+            }
+        }
+
+        foreach ($preferredNames as $name) {
+            foreach ($fields as $f) {
+                if (strcasecmp(trim((string) $f['name']), trim((string) $name)) === 0) {
+                    return $f;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    public function extract_inbox_id_from_payload(array $payload)
+    {
+        $paths = [
+            ['inbox_id'],
+            ['inbox', 'id'],
+            ['conversation', 'inbox_id'],
+            ['contact_inbox', 'inbox_id'],
+            ['messages', 0, 'inbox_id'],
+            ['meta', 'inbox_id'],
+        ];
+        foreach ($paths as $path) {
+            $val = $this->array_path($payload, $path);
+            if (is_scalar($val) && trim((string) $val) !== '') {
+                return trim((string) $val);
+            }
+        }
+        return '';
+    }
+
+    public function extract_labels_from_payload(array $payload)
+    {
+        $rawSources = [
+            $payload['labels'] ?? null,
+            $payload['conversation']['labels'] ?? null,
+            $payload['meta']['labels'] ?? null,
+            $payload['meta']['conversation']['labels'] ?? null,
+        ];
+
+        $collected = [];
+        foreach ($rawSources as $source) {
+            if (is_string($source) && trim($source) !== '') {
+                foreach (explode(',', $source) as $part) {
+                    $label = trim($part);
+                    if ($label !== '') {
+                        $collected[] = $label;
+                    }
+                }
+            } elseif (is_array($source)) {
+                foreach ($source as $item) {
+                    if (is_scalar($item)) {
+                        $label = trim((string) $item);
+                        if ($label !== '') {
+                            $collected[] = $label;
+                        }
+                    } elseif (is_array($item)) {
+                        $label = trim((string) ($item['title'] ?? ($item['name'] ?? ($item['slug'] ?? ($item['label'] ?? '')))));
+                        if ($label !== '') {
+                            $collected[] = $label;
+                        }
+                    }
+                }
+            }
+        }
+
+        return array_values(array_unique($collected));
+    }
+
+    public function normalize_mapping_token($value)
+    {
+        $str = strtolower(trim((string) $value));
+        if ($str === '') {
+            return '';
+        }
+        $str = str_replace(['&amp;', '&'], ' & ', $str);
+        $str = preg_replace('/[-_]+/', ' ', $str);
+        $str = preg_replace('/\s+/', ' ', $str);
+        return trim($str);
+    }
+
+    private function match_custom_field_option($candidate, array $field)
+    {
+        $candidate = trim((string) $candidate);
+        if ($candidate === '') {
+            return '';
+        }
+
+        $options = $field['options_list'] ?? [];
+        if (empty($options)) {
+            // Free-text field (input/textarea)
+            return in_array((string) ($field['type'] ?? ''), ['input', 'textarea'], true) ? $candidate : '';
+        }
+
+        // 1. Exact or case-insensitive match
+        foreach ($options as $opt) {
+            if (strcasecmp($opt, $candidate) === 0) {
+                return $opt;
+            }
+        }
+
+        // 2. Whitespace/hyphen/underscore normalized match (handles e.g. 'Payment Gateway' vs 'Payment  Gateway')
+        $candNorm = $this->normalize_mapping_token($candidate);
+        foreach ($options as $opt) {
+            if ($this->normalize_mapping_token($opt) === $candNorm) {
+                return $opt;
+            }
+        }
+
+        return '';
+    }
+
+    public function get_inbox_brand_mapping()
+    {
+        if (function_exists('leadlookup_ensure_v144_defaults')) {
+            leadlookup_ensure_v144_defaults();
+        }
+        $raw = function_exists('get_option') ? (string) get_option('leadlookup_inbox_brand_mapping') : '';
+        $decoded = $raw !== '' ? json_decode($raw, true) : [];
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    public function get_label_service_mapping()
+    {
+        if (function_exists('leadlookup_ensure_v144_defaults')) {
+            leadlookup_ensure_v144_defaults();
+        }
+        $raw = function_exists('get_option') ? (string) get_option('leadlookup_label_service_mapping') : '';
+        $decoded = $raw !== '' ? json_decode($raw, true) : [];
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    public function resolve_chatwoot_custom_fields(array $payload)
+    {
+        $inboxId = $this->extract_inbox_id_from_payload($payload);
+        $labels = $this->extract_labels_from_payload($payload);
+
+        $brandField = $this->resolve_target_custom_field(
+            'leadlookup_brand_custom_field_id',
+            ['leads_brand', 'brand'],
+            ['Brand']
+        );
+        $serviceField = $this->resolve_target_custom_field(
+            'leadlookup_service_custom_field_id',
+            ['leads_department', 'leads_service', 'leads_services', 'service', 'services'],
+            ['Services', 'Service']
+        );
+
+        $customFieldsPost = [];
+        $resolvedBrand = '';
+        $resolvedServices = [];
+
+        // 1. Inbox ID -> Brand mapping
+        if ($brandField && $inboxId !== '') {
+            $inboxMap = $this->get_inbox_brand_mapping();
+            $mappedBrandCandidate = '';
+            if (isset($inboxMap[$inboxId])) {
+                if (is_array($inboxMap[$inboxId])) {
+                    $mappedBrandCandidate = trim((string) ($inboxMap[$inboxId]['brand'] ?? ''));
+                } else {
+                    $mappedBrandCandidate = trim((string) $inboxMap[$inboxId]);
+                }
+            }
+
+            if ($mappedBrandCandidate !== '') {
+                $matched = $this->match_custom_field_option($mappedBrandCandidate, $brandField);
+                if ($matched !== '') {
+                    $resolvedBrand = $matched;
+                    $isMulti = in_array((string) $brandField['type'], ['multiselect', 'checkbox'], true);
+                    $customFieldsPost[(int) $brandField['id']] = $isMulti ? [$matched] : $matched;
+                }
+            }
+        }
+
+        // 2. Chatwoot Labels -> Services mapping (single or multiple)
+        if ($serviceField && !empty($labels)) {
+            $labelMap = $this->get_label_service_mapping();
+            $autoMatch = !function_exists('get_option') || get_option('leadlookup_service_auto_match_enabled') !== '0';
+
+            $normalizedLabelMap = [];
+            foreach ($labelMap as $k => $v) {
+                $kLower = strtolower(trim((string) $k));
+                $kNorm = $this->normalize_mapping_token((string) $k);
+                if ($kLower !== '') {
+                    $normalizedLabelMap[$kLower] = trim((string) $v);
+                }
+                if ($kNorm !== '') {
+                    $normalizedLabelMap[$kNorm] = trim((string) $v);
+                }
+            }
+
+            foreach ($labels as $rawLabel) {
+                $labelLower = strtolower(trim((string) $rawLabel));
+                $labelNorm = $this->normalize_mapping_token((string) $rawLabel);
+                $serviceCandidate = '';
+
+                if (isset($normalizedLabelMap[$labelLower]) && $normalizedLabelMap[$labelLower] !== '') {
+                    $serviceCandidate = $normalizedLabelMap[$labelLower];
+                } elseif (isset($normalizedLabelMap[$labelNorm]) && $normalizedLabelMap[$labelNorm] !== '') {
+                    $serviceCandidate = $normalizedLabelMap[$labelNorm];
+                } elseif ($autoMatch) {
+                    $serviceCandidate = (string) $rawLabel;
+                }
+
+                if ($serviceCandidate !== '') {
+                    $matchedService = $this->match_custom_field_option($serviceCandidate, $serviceField);
+                    if ($matchedService !== '' && !in_array($matchedService, $resolvedServices, true)) {
+                        $resolvedServices[] = $matchedService;
+                    }
+                }
+            }
+
+            if (!empty($resolvedServices)) {
+                $isMulti = in_array((string) $serviceField['type'], ['multiselect', 'checkbox'], true);
+                $customFieldsPost[(int) $serviceField['id']] = $isMulti
+                    ? $resolvedServices
+                    : implode(', ', $resolvedServices);
+            }
+        }
+
+        return [
+            'custom_fields' => !empty($customFieldsPost) ? ['leads' => $customFieldsPost] : [],
+            'brand'         => $resolvedBrand,
+            'services'      => $resolvedServices,
+            'inbox_id'      => $inboxId,
+            'labels'        => $labels,
+            'brand_field'   => $brandField,
+            'service_field' => $serviceField,
+        ];
+    }
+
     public function send_chatwoot_private_note(array $payload, $status, array $details = [])
     {
         $enabled = get_option('leadlookup_chatwoot_private_note_enabled');
@@ -694,6 +985,12 @@ class Leadlookup_model extends App_Model
             $lines[] = "✅ Lead Create Status: Success";
             if ($assignedName !== '') {
                 $lines[] = "• Assigned CRM Staff: " . $assignedName;
+            }
+            if (!empty($details['brand'])) {
+                $lines[] = "• Brand: " . $details['brand'];
+            }
+            if (!empty($details['services']) && is_array($details['services'])) {
+                $lines[] = "• Services: " . implode(', ', $details['services']);
             }
             if ($leadUrl !== '') {
                 $lines[] = "• View Lead: " . $leadUrl;

@@ -18,6 +18,18 @@ if (!is_array($channelMap)) {
     $channelMap = [];
 }
 
+$leadCustomFields = $CI->leadlookup_model->get_lead_custom_fields(true);
+$brandField = $CI->leadlookup_model->resolve_target_custom_field('leadlookup_brand_custom_field_id', ['leads_brand', 'brand'], ['Brand']);
+$serviceField = $CI->leadlookup_model->resolve_target_custom_field('leadlookup_service_custom_field_id', ['leads_department', 'leads_service', 'leads_services', 'service', 'services'], ['Services', 'Service']);
+$selectedBrandFieldId = $brandField ? (string) $brandField['id'] : (string) get_option('leadlookup_brand_custom_field_id');
+$selectedServiceFieldId = $serviceField ? (string) $serviceField['id'] : (string) get_option('leadlookup_service_custom_field_id');
+$brandOptions = $brandField ? ($brandField['options_list'] ?? []) : [];
+$serviceOptions = $serviceField ? ($serviceField['options_list'] ?? []) : [];
+
+$inboxBrandMap = $CI->leadlookup_model->get_inbox_brand_mapping();
+$labelServiceMap = $CI->leadlookup_model->get_label_service_mapping();
+$serviceAutoMatchEnabled = get_option('leadlookup_service_auto_match_enabled') !== '0';
+
 $availableChannels = [
     'Channel::WebWidget'       => 'Website Widget (Channel::WebWidget)',
     'Channel::FacebookPage'    => 'Facebook Page (Channel::FacebookPage)',
@@ -99,6 +111,18 @@ $availableChannels = [
                         <a href="#tab_creator_channel_mapping" aria-controls="tab_creator_channel_mapping" role="tab" data-toggle="tab" class="tw-flex tw-items-center tw-gap-2.5">
                             <i class="fa-solid fa-comments fa-fw tw-text-neutral-500"></i>
                             <span>Chat Source Mapping</span>
+                        </a>
+                    </li>
+                    <li role="presentation">
+                        <a href="#tab_creator_inbox_brand" aria-controls="tab_creator_inbox_brand" role="tab" data-toggle="tab" class="tw-flex tw-items-center tw-gap-2.5">
+                            <i class="fa-solid fa-inbox fa-fw tw-text-neutral-500"></i>
+                            <span>Inbox ➔ Brand Mapping</span>
+                        </a>
+                    </li>
+                    <li role="presentation">
+                        <a href="#tab_creator_label_service" aria-controls="tab_creator_label_service" role="tab" data-toggle="tab" class="tw-flex tw-items-center tw-gap-2.5">
+                            <i class="fa-solid fa-tags fa-fw tw-text-neutral-500"></i>
+                            <span>Label ➔ Service Mapping</span>
                         </a>
                     </li>
                     <li role="presentation">
@@ -480,6 +504,200 @@ $availableChannels = [
                 <?php echo form_close(); ?>
             </div>
 
+            <!-- TAB: Inbox ID -> Brand Mapping -->
+            <div role="tabpanel" class="tab-pane" id="tab_creator_inbox_brand">
+                <?php echo form_open(admin_url('leadlookup/settings#tab_creator_inbox_brand'), ['id' => 'leadlookup-inbox-brand-form']); ?>
+                <input type="hidden" name="active_tab" value="#tab_creator_inbox_brand" />
+                <div class="panel_s">
+                    <div class="panel-body">
+                        <h4 class="bold tw-mt-0 tw-mb-1">UniChat Inbox ID ➔ Perfex Brand Mapping</h4>
+                        <p class="text-muted">Map multiple Chatwoot/UniChat <code>inbox_id</code> values to the target Perfex Lead <strong>Brand</strong> custom field. Applied only when creating a new lead.</p>
+                        <hr class="hr-panel-heading" />
+
+                        <div class="row tw-mb-4">
+                            <div class="col-md-6">
+                                <div class="form-group">
+                                    <label for="leadlookup_brand_custom_field_id">Target Perfex Brand Custom Field</label>
+                                    <select name="settings[leadlookup_brand_custom_field_id]" id="leadlookup_brand_custom_field_id" class="selectpicker" data-width="100%" data-live-search="true">
+                                        <option value="">-- Auto-detect (leads_brand / Brand) --</option>
+                                        <?php foreach ($leadCustomFields as $cf) { ?>
+                                            <option value="<?php echo $cf['id']; ?>" <?php echo ($selectedBrandFieldId === (string) $cf['id']) ? 'selected' : ''; ?>>
+                                                <?php echo e($cf['name']); ?> (slug: <?php echo e($cf['slug']); ?>, type: <?php echo e($cf['type']); ?>, ID: <?php echo $cf['id']; ?>)
+                                            </option>
+                                        <?php } ?>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="form-group">
+                                    <label for="inbox_brand_search">Filter Inbox Rows</label>
+                                    <input type="text" id="inbox_brand_search" class="form-control" placeholder="Search by Inbox ID, name, or brand..." onkeyup="filterMappingTable('inbox_brand_mapping_table', this.value)" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <?php if (empty($brandOptions)) { ?>
+                            <div class="alert alert-warning">
+                                No options detected on the selected Brand custom field yet. Please ensure your Leads custom field (e.g. <code>Brand</code> / <code>leads_brand</code>) exists and has options configured in <strong>Setup ➔ Custom Fields</strong>.
+                            </div>
+                        <?php } ?>
+
+                        <div class="table-responsive mapping-table-responsive tw-mb-4">
+                            <table class="table table-bordered table-striped" id="inbox_brand_mapping_table">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 12%;">Inbox ID</th>
+                                        <th style="width: 28%;">Inbox Name</th>
+                                        <th style="width: 20%;">Channel Type</th>
+                                        <th style="width: 32%;">Perfex Brand Option</th>
+                                        <th style="width: 8%;" class="text-center">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php if (!empty($inboxBrandMap)) {
+                                        foreach ($inboxBrandMap as $inId => $inInfo) {
+                                            $inName = is_array($inInfo) ? (string) ($inInfo['inbox_name'] ?? '') : '';
+                                            $inChannel = is_array($inInfo) ? (string) ($inInfo['channel'] ?? '') : '';
+                                            $inBrand = is_array($inInfo) ? (string) ($inInfo['brand'] ?? '') : (string) $inInfo;
+                                    ?>
+                                        <tr>
+                                            <td>
+                                                <input type="text" name="settings[leadlookup_inbox_brand_mapping][inbox_id][]" value="<?php echo e($inId); ?>" class="form-control" placeholder="e.g. 1" />
+                                            </td>
+                                            <td>
+                                                <input type="text" name="settings[leadlookup_inbox_brand_mapping][inbox_name][]" value="<?php echo e($inName); ?>" class="form-control" placeholder="e.g. Go Digital (Wh)" />
+                                            </td>
+                                            <td>
+                                                <input type="text" name="settings[leadlookup_inbox_brand_mapping][channel][]" value="<?php echo e($inChannel); ?>" class="form-control" placeholder="Channel::Whatsapp" />
+                                            </td>
+                                            <td>
+                                                <select name="settings[leadlookup_inbox_brand_mapping][brand][]" class="selectpicker" data-container="body" data-width="100%" data-live-search="true" data-none-selected-text="-- Unmapped / None --">
+                                                    <option value="">-- Unmapped / None --</option>
+                                                    <?php foreach ($brandOptions as $bOpt) { ?>
+                                                        <option value="<?php echo e($bOpt); ?>" <?php echo (strcasecmp($bOpt, $inBrand) === 0) ? 'selected' : ''; ?>>
+                                                            <?php echo e($bOpt); ?>
+                                                        </option>
+                                                    <?php } ?>
+                                                    <?php if ($inBrand !== '' && !in_array($inBrand, $brandOptions, true)) { ?>
+                                                        <option value="<?php echo e($inBrand); ?>" selected><?php echo e($inBrand); ?> (Custom)</option>
+                                                    <?php } ?>
+                                                </select>
+                                            </td>
+                                            <td class="text-center">
+                                                <button type="button" class="btn btn-danger btn-xs remove-row-btn" onclick="$(this).closest('tr').remove()"><i class="fa fa-trash"></i></button>
+                                            </td>
+                                        </tr>
+                                    <?php }
+                                    } ?>
+                                </tbody>
+                            </table>
+                            <button type="button" class="btn btn-default btn-sm" onclick="addInboxBrandRow()"><i class="fa fa-plus tw-mr-1"></i> Add Inbox Mapping</button>
+                        </div>
+                    </div>
+                    <div class="panel-footer text-right">
+                        <button type="submit" class="btn btn-primary"><?php echo _l('save'); ?></button>
+                    </div>
+                </div>
+                <?php echo form_close(); ?>
+            </div>
+
+            <!-- TAB: Chatwoot Labels -> Services Mapping -->
+            <div role="tabpanel" class="tab-pane" id="tab_creator_label_service">
+                <?php echo form_open(admin_url('leadlookup/settings#tab_creator_label_service'), ['id' => 'leadlookup-label-service-form']); ?>
+                <input type="hidden" name="active_tab" value="#tab_creator_label_service" />
+                <div class="panel_s">
+                    <div class="panel-body">
+                        <h4 class="bold tw-mt-0 tw-mb-1">UniChat Labels ➔ Perfex Services Mapping</h4>
+                        <p class="text-muted">Map incoming Chatwoot/UniChat conversation <code>labels</code> to the Perfex Lead <strong>Services</strong> (<code>multiselect</code>) custom field. Supports single or multiple labels per webhook; duplicate leads are never modified.</p>
+                        <hr class="hr-panel-heading" />
+
+                        <div class="row tw-mb-4">
+                            <div class="col-md-5">
+                                <div class="form-group">
+                                    <label for="leadlookup_service_custom_field_id">Target Perfex Services Custom Field</label>
+                                    <select name="settings[leadlookup_service_custom_field_id]" id="leadlookup_service_custom_field_id" class="selectpicker" data-width="100%" data-live-search="true">
+                                        <option value="">-- Auto-detect (leads_department / Services) --</option>
+                                        <?php foreach ($leadCustomFields as $cf) { ?>
+                                            <option value="<?php echo $cf['id']; ?>" <?php echo ($selectedServiceFieldId === (string) $cf['id']) ? 'selected' : ''; ?>>
+                                                <?php echo e($cf['name']); ?> (slug: <?php echo e($cf['slug']); ?>, type: <?php echo e($cf['type']); ?>, ID: <?php echo $cf['id']; ?>)
+                                            </option>
+                                        <?php } ?>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="col-md-3">
+                                <div class="form-group">
+                                    <label for="leadlookup_service_auto_match_enabled">Auto-Match Unlisted Labels</label>
+                                    <select name="settings[leadlookup_service_auto_match_enabled]" id="leadlookup_service_auto_match_enabled" class="selectpicker" data-width="100%">
+                                        <option value="1" <?php echo $serviceAutoMatchEnabled ? 'selected' : ''; ?>>Yes (Recommended)</option>
+                                        <option value="0" <?php echo !$serviceAutoMatchEnabled ? 'selected' : ''; ?>>No (Table only)</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="form-group">
+                                    <label for="label_service_search">Filter Label Rows</label>
+                                    <input type="text" id="label_service_search" class="form-control" placeholder="Search label or service..." onkeyup="filterMappingTable('label_service_mapping_table', this.value)" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="table-responsive mapping-table-responsive tw-mb-4">
+                            <table class="table table-bordered table-striped" id="label_service_mapping_table">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 42%;">Chatwoot / UniChat Label</th>
+                                        <th style="width: 48%;">Perfex CRM Service Option</th>
+                                        <th style="width: 10%;" class="text-center">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php if (!empty($labelServiceMap)) {
+                                        foreach ($labelServiceMap as $lblKey => $svcVal) { ?>
+                                        <tr>
+                                            <td>
+                                                <input type="text" name="settings[leadlookup_label_service_mapping][label][]" value="<?php echo e($lblKey); ?>" class="form-control" placeholder="e.g. dedicated-server" />
+                                            </td>
+                                            <td>
+                                                <select name="settings[leadlookup_label_service_mapping][service][]" class="selectpicker" data-container="body" data-width="100%" data-live-search="true" data-none-selected-text="-- Unmapped / Ignore --">
+                                                    <option value="">-- Unmapped / Ignore --</option>
+                                                    <?php
+                                                    $matchedSvcOpt = false;
+                                                    foreach ($serviceOptions as $sOpt) {
+                                                        $sOptNorm = preg_replace('/\s+/', ' ', $sOpt);
+                                                        $svcNorm = preg_replace('/\s+/', ' ', (string) $svcVal);
+                                                        $isSel = ($svcVal !== '' && (strcasecmp($sOpt, (string) $svcVal) === 0 || strcasecmp($sOptNorm, $svcNorm) === 0));
+                                                        if ($isSel) {
+                                                            $matchedSvcOpt = true;
+                                                        }
+                                                    ?>
+                                                        <option value="<?php echo e($sOpt); ?>" <?php echo $isSel ? 'selected' : ''; ?>>
+                                                            <?php echo e($sOpt); ?>
+                                                        </option>
+                                                    <?php } ?>
+                                                    <?php if ($svcVal !== '' && !$matchedSvcOpt) { ?>
+                                                        <option value="<?php echo e($svcVal); ?>" selected><?php echo e($svcVal); ?> (Custom)</option>
+                                                    <?php } ?>
+                                                </select>
+                                            </td>
+                                            <td class="text-center">
+                                                <button type="button" class="btn btn-danger btn-xs remove-row-btn" onclick="$(this).closest('tr').remove()"><i class="fa fa-trash"></i></button>
+                                            </td>
+                                        </tr>
+                                    <?php }
+                                    } ?>
+                                </tbody>
+                            </table>
+                            <button type="button" class="btn btn-default btn-sm" onclick="addLabelServiceRow()"><i class="fa fa-plus tw-mr-1"></i> Add Label Mapping</button>
+                        </div>
+                    </div>
+                    <div class="panel-footer text-right">
+                        <button type="submit" class="btn btn-primary"><?php echo _l('save'); ?></button>
+                    </div>
+                </div>
+                <?php echo form_close(); ?>
+            </div>
+
             <!-- TAB 5: UniChat Private Notes -->
             <div role="tabpanel" class="tab-pane" id="tab_creator_private_notes">
                 <?php echo form_open(admin_url('leadlookup/settings'), ['id' => 'leadlookup-private-notes-form']); ?>
@@ -553,6 +771,8 @@ $availableChannels = [
                                     <tr><td><code>sender.email</code></td><td>Email</td><td><span class="label label-default">Required if phone missing</span></td></tr>
                                     <tr><td><code>meta.assignee.id</code></td><td>Assigned Staff</td><td><span class="label label-success">Mapped via Assignee Staff Mapping</span></td></tr>
                                     <tr><td><code>channel</code></td><td>Lead Source</td><td><span class="label label-success">Mapped via Chat Source Mapping</span></td></tr>
+                                    <tr><td><code>inbox_id</code> / <code>inbox.id</code></td><td>Brand (Custom Field)</td><td><span class="label label-success">Mapped via Inbox ➔ Brand Mapping (New leads only)</span></td></tr>
+                                    <tr><td><code>labels</code> / <code>conversation.labels</code></td><td>Services (Custom Field)</td><td><span class="label label-success">Single &amp; Multiple via Label ➔ Service Mapping (New leads only)</span></td></tr>
                                     <tr><td><code>additional_attributes.city</code></td><td>City</td><td><span class="label label-default">Auto mapped</span></td></tr>
                                     <tr><td><code>additional_attributes.description</code></td><td>Position / Title</td><td><span class="label label-default">Auto mapped</span></td></tr>
                                     <tr><td><code>additional_attributes.company_name</code></td><td>Company</td><td><span class="label label-default">Auto mapped</span></td></tr>
@@ -668,6 +888,58 @@ function addCustomChannelPrompt() {
     }
 }
 
+var leadlookup_brandOptions = <?php echo json_encode(array_values($brandOptions), JSON_UNESCAPED_UNICODE); ?>;
+var leadlookup_serviceOptions = <?php echo json_encode(array_values($serviceOptions), JSON_UNESCAPED_UNICODE); ?>;
+
+function filterMappingTable(tableId, query) {
+    var q = (query || '').toLowerCase().trim();
+    $('#' + tableId + ' tbody tr').each(function() {
+        var rowText = $(this).text().toLowerCase();
+        $(this).find('input').each(function() {
+            rowText += ' ' + ($(this).val() || '').toLowerCase();
+        });
+        $(this).toggle(q === '' || rowText.indexOf(q) !== -1);
+    });
+}
+
+function addInboxBrandRow() {
+    var brandSelectHtml = '<option value="">-- Unmapped / None --</option>';
+    $.each(leadlookup_brandOptions, function(i, opt) {
+        brandSelectHtml += '<option value="' + $('<div>').text(opt).html() + '">' + $('<div>').text(opt).html() + '</option>';
+    });
+
+    var html = '<tr>' +
+        '<td><input type="text" name="settings[leadlookup_inbox_brand_mapping][inbox_id][]" class="form-control" placeholder="e.g. 161" /></td>' +
+        '<td><input type="text" name="settings[leadlookup_inbox_brand_mapping][inbox_name][]" class="form-control" placeholder="Inbox name" /></td>' +
+        '<td><input type="text" name="settings[leadlookup_inbox_brand_mapping][channel][]" class="form-control" placeholder="Channel::WebWidget" /></td>' +
+        '<td><select name="settings[leadlookup_inbox_brand_mapping][brand][]" class="selectpicker" data-container="body" data-width="100%" data-live-search="true" data-none-selected-text="-- Unmapped / None --">' + brandSelectHtml + '</select></td>' +
+        '<td class="text-center"><button type="button" class="btn btn-danger btn-xs remove-row-btn" onclick="$(this).closest(\'tr\').remove()"><i class="fa fa-trash"></i></button></td>' +
+        '</tr>';
+    var $row = $(html);
+    $('#inbox_brand_mapping_table tbody').append($row);
+    if (typeof init_selectpicker === 'function') {
+        init_selectpicker();
+    }
+}
+
+function addLabelServiceRow() {
+    var svcSelectHtml = '<option value="">-- Unmapped / Ignore --</option>';
+    $.each(leadlookup_serviceOptions, function(i, opt) {
+        svcSelectHtml += '<option value="' + $('<div>').text(opt).html() + '">' + $('<div>').text(opt).html() + '</option>';
+    });
+
+    var html = '<tr>' +
+        '<td><input type="text" name="settings[leadlookup_label_service_mapping][label][]" class="form-control" placeholder="e.g. dedicated-server" /></td>' +
+        '<td><select name="settings[leadlookup_label_service_mapping][service][]" class="selectpicker" data-container="body" data-width="100%" data-live-search="true" data-none-selected-text="-- Unmapped / Ignore --">' + svcSelectHtml + '</select></td>' +
+        '<td class="text-center"><button type="button" class="btn btn-danger btn-xs remove-row-btn" onclick="$(this).closest(\'tr\').remove()"><i class="fa fa-trash"></i></button></td>' +
+        '</tr>';
+    var $row = $(html);
+    $('#label_service_mapping_table tbody').append($row);
+    if (typeof init_selectpicker === 'function') {
+        init_selectpicker();
+    }
+}
+
 $(function() {
     if (typeof init_selectpicker === 'function') {
         init_selectpicker();
@@ -722,12 +994,6 @@ $(function() {
                 init_selectpicker();
             }
         }, 80);
-    });
-});
-            history.pushState(null, null, target);
-        } else {
-            location.hash = target;
-        }
     });
 });
 </script>
